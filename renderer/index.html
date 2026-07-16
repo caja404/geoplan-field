@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Geoplan Field</title>
+  <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="../node_modules/leaflet-draw/dist/leaflet.draw.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ===== Top Bar ===== -->
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-mark">GF</div>
+      <div class="brand-text">
+        <span class="brand-title">GEOPLAN FIELD</span>
+        <span class="brand-sub">OFFLINE SPATIAL CAPTURE · GETAC F110</span>
+      </div>
+    </div>
+
+    <div class="topbar-stats">
+      <div class="stat">
+        <span class="stat-num" id="stat-total">0</span>
+        <span class="stat-label">FEATURES</span>
+      </div>
+      <div class="stat stat-pending">
+        <span class="stat-num" id="stat-pending">0</span>
+        <span class="stat-label">PENDING SYNC</span>
+      </div>
+      <div class="conn" id="conn-indicator">
+        <span class="conn-dot"></span>
+        <span id="conn-text">OFFLINE</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="layout">
+
+    <!-- ===== Left Toolbar ===== -->
+    <nav id="toolbar">
+      <div class="tool-group-label">CAPTURE</div>
+      <button class="tool" id="tool-gps" title="Capture current GPS position">
+        <span class="tool-icon">◎</span><span class="tool-name">GPS POINT</span>
+      </button>
+      <button class="tool" id="tool-point" title="Drop a point manually">
+        <span class="tool-icon">●</span><span class="tool-name">POINT</span>
+      </button>
+      <button class="tool" id="tool-line" title="Draw a path / line">
+        <span class="tool-icon">╱</span><span class="tool-name">PATH</span>
+      </button>
+      <button class="tool" id="tool-polygon" title="Draw an area / polygon">
+        <span class="tool-icon">⬠</span><span class="tool-name">AREA</span>
+      </button>
+
+      <div class="tool-group-label">DATA</div>
+      <button class="tool" id="tool-photo" title="Import geotagged photos (EXIF GPS)">
+        <span class="tool-icon">▣</span><span class="tool-name">PHOTOS</span>
+      </button>
+      <button class="tool" id="tool-export" title="Export GeoJSON for QGIS / Manifold">
+        <span class="tool-icon">⇩</span><span class="tool-name">GEOJSON</span>
+      </button>
+      <button class="tool" id="tool-csv" title="Export CSV">
+        <span class="tool-icon">⇩</span><span class="tool-name">CSV</span>
+      </button>
+
+      <div class="toolbar-spacer"></div>
+      <div class="gps-readout" id="gps-readout">
+        <div class="gps-line">LAT <span id="gps-lat">—</span></div>
+        <div class="gps-line">LON <span id="gps-lon">—</span></div>
+        <div class="gps-line">ACC <span id="gps-acc">—</span></div>
+      </div>
+    </nav>
+
+    <!-- ===== Map ===== -->
+    <main id="map-wrap">
+      <div id="map"></div>
+      <div id="draw-hint" class="hidden">
+        <span id="draw-hint-text"></span>
+        <button id="draw-cancel">CANCEL</button>
+      </div>
+    </main>
+
+    <!-- ===== Right Panel: Records ===== -->
+    <aside id="panel">
+      <div class="panel-header">
+        <span>FIELD RECORDS</span>
+        <select id="filter-category">
+          <option value="">ALL CATEGORIES</option>
+          <option value="general">General</option>
+          <option value="infrastructure">Infrastructure</option>
+          <option value="boundary">Boundary</option>
+          <option value="survey">Survey Point</option>
+          <option value="utility">Utility</option>
+          <option value="photo">Photo</option>
+        </select>
+      </div>
+      <div id="records-list"></div>
+    </aside>
+  </div>
+
+  <!-- ===== Feature Save Modal ===== -->
+  <div id="modal-backdrop" class="hidden">
+    <div id="modal">
+      <div class="modal-title" id="modal-title">SAVE FEATURE</div>
+
+      <label class="field">
+        <span>NAME</span>
+        <input type="text" id="f-name" placeholder="e.g. Pole #A-113, Lot boundary NE" />
+      </label>
+
+      <label class="field">
+        <span>CATEGORY</span>
+        <select id="f-category">
+          <option value="general">General</option>
+          <option value="infrastructure">Infrastructure</option>
+          <option value="boundary">Boundary</option>
+          <option value="survey">Survey Point</option>
+          <option value="utility">Utility</option>
+          <option value="photo">Photo</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>NOTES</span>
+        <textarea id="f-notes" rows="3" placeholder="Field observations..."></textarea>
+      </label>
+
+      <div class="field" id="f-geom-summary"></div>
+
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn-ghost">DISCARD</button>
+        <button id="modal-save" class="btn-primary">SAVE RECORD</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Photo import result modal ===== -->
+  <div id="photo-modal-backdrop" class="hidden">
+    <div id="modal">
+      <div class="modal-title">PHOTO IMPORT</div>
+      <div id="photo-import-results"></div>
+      <div class="modal-actions">
+        <button id="photo-modal-close" class="btn-primary">DONE</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script src="../node_modules/leaflet/dist/leaflet.js"></script>
+  <script src="../node_modules/leaflet-draw/dist/leaflet.draw.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
