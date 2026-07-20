@@ -33,7 +33,9 @@ let lastGpsFix = null;        // latest coords from the GPS watch (camera fallba
 // Camera capture state
 let cameraStream = null;
 let capturedRawDataUrl = null;    // unstamped frame; stamp is composited on save
-let cameraFacing = "environment"; // rear camera by default on the tablet
+let videoDevices = [];            // enumerated video input devices
+let currentDeviceIndex = 0;       // index into videoDevices for the active camera
+const CAMERA_PREF_KEY = "geoplan.cameraDeviceId";
 
 const $ = (id) => document.getElementById(id);
 
@@ -335,17 +337,33 @@ function setCameraMode(mode /* "live" | "preview" */) {
   $("camera-save").classList.toggle("hidden", live);
 }
 
-async function startCameraStream() {
+function looksRear(label) {
+  return /back|rear|world|environment/i.test(label || "");
+}
+
+async function refreshVideoDevices() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    videoDevices = devices.filter((d) => d.kind === "videoinput");
+  } catch {
+    videoDevices = [];
+  }
+}
+
+function activeDeviceId() {
+  const track = cameraStream && cameraStream.getVideoTracks()[0];
+  return track ? track.getSettings().deviceId : null;
+}
+
+// On Windows the `facingMode` hint is ignored, so we select cameras by their
+// concrete deviceId. Pass one to open a specific camera; omit for the default.
+async function startCameraStream(deviceId) {
   stopCameraStream();
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: cameraFacing },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: false,
-    });
+    const video = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    if (deviceId) video.deviceId = { exact: deviceId };
+    else video.facingMode = { ideal: "environment" };
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
     $("camera-video").srcObject = cameraStream;
   } catch (err) {
     toast(`CAMERA ERROR: ${String(err.message || err).toUpperCase()}`);
@@ -368,7 +386,28 @@ async function openCamera() {
   updateCameraBadge();
   setCameraMode("live");
   $("camera-modal-backdrop").classList.remove("hidden");
+
+  // First open grants camera permission; only then are device labels readable.
   await startCameraStream();
+  await refreshVideoDevices();
+
+  // Prefer the rear camera: remembered choice → a rear-labelled device →
+  // last enumerated camera (front is usually first on Windows tablets).
+  let targetId = null;
+  const saved = localStorage.getItem(CAMERA_PREF_KEY);
+  if (saved && videoDevices.some((d) => d.deviceId === saved)) {
+    targetId = saved;
+  } else {
+    const rear = videoDevices.find((d) => looksRear(d.label));
+    if (rear) targetId = rear.deviceId;
+    else if (videoDevices.length > 1) targetId = videoDevices[videoDevices.length - 1].deviceId;
+  }
+
+  if (targetId && targetId !== activeDeviceId()) await startCameraStream(targetId);
+  currentDeviceIndex = Math.max(
+    0,
+    videoDevices.findIndex((d) => d.deviceId === activeDeviceId())
+  );
 }
 
 function closeCamera() {
@@ -404,7 +443,8 @@ function captureFrame() {
 async function retakePhoto() {
   capturedRawDataUrl = null;
   setCameraMode("live");
-  await startCameraStream();
+  const dev = videoDevices[currentDeviceIndex];
+  await startCameraStream(dev ? dev.deviceId : undefined);
 }
 
 // ----- Stamp compositing (timestamp + coordinates burned into the photo) ----
@@ -477,8 +517,16 @@ async function composeStamped(rawDataUrl, lines) {
 }
 
 async function switchCamera() {
-  cameraFacing = cameraFacing === "environment" ? "user" : "environment";
-  await startCameraStream();
+  if (videoDevices.length < 2) await refreshVideoDevices();
+  if (videoDevices.length < 2) {
+    toast("ONLY ONE CAMERA DETECTED");
+    return;
+  }
+  currentDeviceIndex = (currentDeviceIndex + 1) % videoDevices.length;
+  const dev = videoDevices[currentDeviceIndex];
+  await startCameraStream(dev.deviceId);
+  localStorage.setItem(CAMERA_PREF_KEY, dev.deviceId); // remember the choice
+  toast(`CAMERA ${currentDeviceIndex + 1}/${videoDevices.length}${looksRear(dev.label) ? " · REAR" : ""}`);
 }
 
 async function saveCameraPhoto() {
