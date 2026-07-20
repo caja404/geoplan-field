@@ -344,6 +344,45 @@ html, body {
 .import-row.ok { border-left: 3px solid var(--accent-2); }
 .import-row.fail { border-left: 3px solid var(--danger); color: var(--text-dim); }
 
+/* ===== Camera capture modal ===== */
+#camera-modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(8, 10, 14, 0.85);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 2000;
+}
+#camera-modal {
+  width: 640px; max-width: 94vw; max-height: 92vh;
+  overflow-y: auto;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  padding: 20px;
+}
+#camera-stage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #000;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 16px;
+}
+#camera-video, #camera-preview {
+  width: 100%; height: 100%;
+  object-fit: cover;
+}
+.cam-badge {
+  position: absolute;
+  left: 10px; bottom: 10px;
+  background: rgba(8, 10, 14, 0.75);
+  border: 1px solid var(--line);
+  color: var(--accent-2);
+  font-family: var(--mono);
+  font-size: 11px; letter-spacing: 1px;
+  padding: 6px 10px;
+}
+
 /* ===== Toast ===== */
 #toast {
   position: fixed;

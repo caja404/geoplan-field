@@ -53,6 +53,10 @@
         <span class="tool-icon">⬠</span><span class="tool-name">AREA</span>
       </button>
 
+      <button class="tool" id="tool-camera" title="Take a geotagged photo with the tablet camera">
+        <span class="tool-icon">◉</span><span class="tool-name">CAMERA</span>
+      </button>
+
       <div class="tool-group-label">DATA</div>
       <button class="tool" id="tool-photo" title="Import geotagged photos (EXIF GPS)">
         <span class="tool-icon">▣</span><span class="tool-name">PHOTOS</span>
@@ -142,6 +146,26 @@
       <div id="photo-import-results"></div>
       <div class="modal-actions">
         <button id="photo-modal-close" class="btn-primary">DONE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Camera capture modal ===== -->
+  <div id="camera-modal-backdrop" class="hidden">
+    <div id="camera-modal">
+      <div class="modal-title">GEOTAGGED PHOTO</div>
+      <div id="camera-stage">
+        <video id="camera-video" autoplay playsinline muted></video>
+        <img id="camera-preview" class="hidden" alt="captured photo" />
+        <div id="camera-gps-badge" class="cam-badge">GPS —</div>
+      </div>
+      <canvas id="camera-canvas" class="hidden"></canvas>
+      <div class="modal-actions">
+        <button id="camera-cancel" class="btn-ghost">CANCEL</button>
+        <button id="camera-switch" class="btn-ghost">FLIP</button>
+        <button id="camera-shutter" class="btn-primary">CAPTURE</button>
+        <button id="camera-retake" class="btn-ghost hidden">RETAKE</button>
+        <button id="camera-save" class="btn-primary hidden">SAVE PHOTO</button>
       </div>
     </div>
   </div>

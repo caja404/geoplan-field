@@ -1,7 +1,7 @@
 {
   "name": "geoplan-field",
   "productName": "Geoplan Field",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline-first field geotagging and spatial data collection for rugged tablets (Getac F110 G6)",
   "main": "electron/main.js",
   "author": "Geoplan Philippines",

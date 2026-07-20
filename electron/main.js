@@ -178,8 +178,10 @@ ipcMain.handle("photo:import", async () => {
       const exif = await exifr.parse(srcPath, {
         gps: true,
         pick: [
-          "latitude", "longitude", "GPSAltitude", "DateTimeOriginal",
-          "Make", "Model", "GPSImgDirection", "GPSHPositioningError",
+          "latitude", "longitude",
+          "GPSLatitude", "GPSLatitudeRef", "GPSLongitude", "GPSLongitudeRef",
+          "GPSAltitude", "DateTimeOriginal", "Make", "Model",
+          "GPSImgDirection", "GPSHPositioningError",
         ],
       });
 
@@ -214,6 +216,23 @@ ipcMain.handle("photo:import", async () => {
   }
 
   return { ok: true, imported, failed };
+});
+
+// Save an in-app camera capture (base64 data URL) to app storage and return
+// its path, so the record survives offline just like an imported photo.
+ipcMain.handle("photo:save", (event, dataUrl) => {
+  try {
+    const m = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i.exec(dataUrl || "");
+    if (!m) return { ok: false, reason: "Invalid image data" };
+    const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
+    const buf = Buffer.from(m[2], "base64");
+    const destName = `${uuidv4()}.${ext}`;
+    const destPath = path.join(photosDir(), destName);
+    fs.writeFileSync(destPath, buf);
+    return { ok: true, photo_path: destPath };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
 });
 
 // Serve a local photo to the renderer as a data URL (avoids file:// CSP issues)

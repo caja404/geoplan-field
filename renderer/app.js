@@ -28,6 +28,12 @@ let pendingSource = "manual";
 let pendingPhoto = null;      // photo info when saving photo-derived point
 let editingId = null;         // record id being edited
 let gpsWatchId = null;
+let lastGpsFix = null;        // latest coords from the GPS watch (camera fallback)
+
+// Camera capture state
+let cameraStream = null;
+let capturedRawDataUrl = null;    // unstamped frame; stamp is composited on save
+let cameraFacing = "environment"; // rear camera by default on the tablet
 
 const $ = (id) => document.getElementById(id);
 
@@ -67,9 +73,11 @@ function startGpsWatch() {
   if (!("geolocation" in navigator)) return;
   gpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
+      lastGpsFix = pos.coords;
       $("gps-lat").textContent = pos.coords.latitude.toFixed(6);
       $("gps-lon").textContent = pos.coords.longitude.toFixed(6);
       $("gps-acc").textContent = `±${Math.round(pos.coords.accuracy)}m`;
+      updateCameraBadge();
     },
     () => {
       $("gps-lat").textContent = "N/A";
@@ -296,6 +304,253 @@ $("photo-modal-close").addEventListener("click", () =>
 );
 
 // ---------------------------------------------------------
+// In-app camera capture (built-in tablet camera + live GPS)
+// ---------------------------------------------------------
+function getCurrentPositionAsync(opts) {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) return reject(new Error("No geolocation"));
+    navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+  });
+}
+
+function updateCameraBadge() {
+  const badge = $("camera-gps-badge");
+  if (!badge) return;
+  if (lastGpsFix) {
+    badge.textContent =
+      `GPS ${lastGpsFix.latitude.toFixed(6)}, ${lastGpsFix.longitude.toFixed(6)} ` +
+      `(±${Math.round(lastGpsFix.accuracy)}m)`;
+  } else {
+    badge.textContent = "GPS — (waiting for fix)";
+  }
+}
+
+function setCameraMode(mode /* "live" | "preview" */) {
+  const live = mode === "live";
+  $("camera-video").classList.toggle("hidden", !live);
+  $("camera-preview").classList.toggle("hidden", live);
+  $("camera-shutter").classList.toggle("hidden", !live);
+  $("camera-switch").classList.toggle("hidden", !live);
+  $("camera-retake").classList.toggle("hidden", live);
+  $("camera-save").classList.toggle("hidden", live);
+}
+
+async function startCameraStream() {
+  stopCameraStream();
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: cameraFacing },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+      audio: false,
+    });
+    $("camera-video").srcObject = cameraStream;
+  } catch (err) {
+    toast(`CAMERA ERROR: ${String(err.message || err).toUpperCase()}`);
+  }
+}
+
+function stopCameraStream() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((t) => t.stop());
+    cameraStream = null;
+  }
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast("NO CAMERA AVAILABLE ON THIS DEVICE");
+    return;
+  }
+  capturedRawDataUrl = null;
+  updateCameraBadge();
+  setCameraMode("live");
+  $("camera-modal-backdrop").classList.remove("hidden");
+  await startCameraStream();
+}
+
+function closeCamera() {
+  stopCameraStream();
+  capturedRawDataUrl = null;
+  $("camera-modal-backdrop").classList.add("hidden");
+}
+
+function captureFrame() {
+  const v = $("camera-video");
+  if (!v.videoWidth) {
+    toast("CAMERA NOT READY YET");
+    return;
+  }
+  const canvas = $("camera-canvas");
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  canvas.getContext("2d").drawImage(v, 0, 0, canvas.width, canvas.height);
+  capturedRawDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+
+  // Show a preview with a best-effort stamp from the latest live fix.
+  const previewLines = lastGpsFix
+    ? buildStampLines(lastGpsFix, new Date())
+    : ["LOCATING…", formatStampTime(new Date())];
+  composeStamped(capturedRawDataUrl, previewLines).then((url) => {
+    $("camera-preview").src = url;
+  });
+
+  setCameraMode("preview");
+  stopCameraStream(); // release camera while reviewing to save power
+}
+
+async function retakePhoto() {
+  capturedRawDataUrl = null;
+  setCameraMode("live");
+  await startCameraStream();
+}
+
+// ----- Stamp compositing (timestamp + coordinates burned into the photo) ----
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function formatStampTime(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function buildStampLines(coords, date) {
+  const ns = coords.latitude >= 0 ? "N" : "S";
+  const ew = coords.longitude >= 0 ? "E" : "W";
+  const coordLine = `${Math.abs(coords.latitude).toFixed(6)}°${ns}  ${Math.abs(coords.longitude).toFixed(6)}°${ew}`;
+  const acc = coords.accuracy != null ? `  ±${Math.round(coords.accuracy)}m` : "";
+  return [coordLine, formatStampTime(date) + acc];
+}
+
+// Subtle bottom-left stamp: a soft gradient scrim for legibility (never a
+// solid block), a thin amber accent bar, and two mono lines with a shadow.
+function drawStamp(ctx, w, h, lines) {
+  const base = Math.min(w, h);
+  const fontSize = Math.round(base * 0.030);
+  const pad = Math.round(base * 0.028);
+  const lineGap = Math.round(fontSize * 0.45);
+  ctx.font = `600 ${fontSize}px Consolas, "Cascadia Mono", monospace`;
+  ctx.textBaseline = "top";
+
+  const blockH = lines.length * fontSize + (lines.length - 1) * lineGap;
+  const scrimH = blockH + pad * 2;
+  const grad = ctx.createLinearGradient(0, h - scrimH, 0, h);
+  grad.addColorStop(0, "rgba(8,10,14,0)");
+  grad.addColorStop(1, "rgba(8,10,14,0.68)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, h - scrimH, w, scrimH);
+
+  const barW = Math.max(3, Math.round(fontSize * 0.14));
+  const topY = h - pad - blockH;
+  const barX = pad;
+  const textX = barX + barW + Math.round(fontSize * 0.5);
+
+  ctx.fillStyle = "#ffb020";
+  ctx.fillRect(barX, topY, barW, blockH);
+
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = Math.round(fontSize * 0.3);
+  lines.forEach((ln, i) => {
+    ctx.fillStyle = i === 0 ? "#ffffff" : "rgba(232,237,243,0.92)";
+    ctx.fillText(ln, textX, topY + i * (fontSize + lineGap));
+  });
+  ctx.shadowBlur = 0;
+}
+
+async function composeStamped(rawDataUrl, lines) {
+  const img = await loadImage(rawDataUrl);
+  const canvas = $("camera-canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  if (lines && lines.length) drawStamp(ctx, canvas.width, canvas.height, lines);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+async function switchCamera() {
+  cameraFacing = cameraFacing === "environment" ? "user" : "environment";
+  await startCameraStream();
+}
+
+async function saveCameraPhoto() {
+  if (!capturedRawDataUrl) return;
+
+  toast("ACQUIRING GPS FIX...");
+  let coords = null;
+  try {
+    const pos = await getCurrentPositionAsync({ enableHighAccuracy: true, timeout: 12000 });
+    coords = pos.coords;
+  } catch {
+    coords = lastGpsFix; // fall back to the latest watched fix
+  }
+
+  if (!coords || coords.latitude == null || coords.longitude == null) {
+    toast("NO GPS FIX — CANNOT GEOTAG PHOTO");
+    return; // keep the preview so the user can retry
+  }
+
+  // Burn the authoritative coordinates + timestamp into the saved image.
+  const takenAtDate = new Date();
+  const stampedDataUrl = await composeStamped(
+    capturedRawDataUrl,
+    buildStampLines(coords, takenAtDate)
+  );
+
+  const saveRes = await window.api.savePhoto(stampedDataUrl);
+  if (!saveRes.ok) {
+    toast(`PHOTO SAVE FAILED: ${String(saveRes.reason || "").toUpperCase()}`);
+    return;
+  }
+
+  const lat = coords.latitude;
+  const lon = coords.longitude;
+  const takenAt = takenAtDate.toISOString();
+  const feature = {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "Point", coordinates: [lon, lat] },
+  };
+
+  await window.api.saveFeature({
+    name: `Photo ${takenAt.slice(0, 19).replace("T", " ")}`,
+    category: "photo",
+    notes: "",
+    geometry_type: "Point",
+    geojson: feature,
+    source: "photo-camera",
+    photo_path: saveRes.photo_path,
+    photo_meta: {
+      altitude: coords.altitude ?? null,
+      taken_at: takenAt,
+      accuracy_m: coords.accuracy != null ? Math.round(coords.accuracy) : null,
+      heading: coords.heading ?? null,
+      camera: "Device camera",
+      source: "camera",
+    },
+  });
+
+  toast("PHOTO SAVED · PENDING SYNC");
+  closeCamera();
+  await refresh();
+}
+
+$("tool-camera").addEventListener("click", openCamera);
+$("camera-cancel").addEventListener("click", closeCamera);
+$("camera-shutter").addEventListener("click", captureFrame);
+$("camera-retake").addEventListener("click", retakePhoto);
+$("camera-save").addEventListener("click", saveCameraPhoto);
+$("camera-switch").addEventListener("click", switchCamera);
+
+// ---------------------------------------------------------
 // Export
 // ---------------------------------------------------------
 $("tool-export").addEventListener("click", async () => {
@@ -332,7 +587,12 @@ function renderMap(records) {
     const layer = L.geoJSON(r.geojson, {
       style: () => geomStyles[r.geometry_type] || {},
       pointToLayer: (feat, latlng) =>
-        L.circleMarker(latlng, r.source === "photo-exif" ? geomStyles.photoPoint : geomStyles.Point),
+        L.circleMarker(
+          latlng,
+          r.source === "photo-exif" || r.source === "photo-camera"
+            ? geomStyles.photoPoint
+            : geomStyles.Point
+        ),
     });
 
     layer.bindPopup(

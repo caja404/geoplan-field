@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("api", {
 
   // Photos
   importPhotos: () => ipcRenderer.invoke("photo:import"),
+  savePhoto: (dataUrl) => ipcRenderer.invoke("photo:save", dataUrl),
   readPhoto: (photoPath) => ipcRenderer.invoke("photo:read", photoPath),
 
   // Export
